@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050916">
+<title>Merry Christmas · GMK</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; }
+  body {
+    background:#050916;
+    color:#e8f3ff;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas { display:block; width:100vw; height:100vh; height:100dvh; cursor:crosshair; }
+  .hint {
+    position:fixed; left:50%; bottom:max(18px, env(safe-area-inset-bottom));
+    transform:translateX(-50%); padding:9px 15px; border:1px solid rgba(140,190,255,.17);
+    border-radius:999px; color:rgba(218,235,255,.62); background:rgba(5,12,30,.46);
+    backdrop-filter:blur(12px); font-size:11px; letter-spacing:.12em; white-space:nowrap;
+    pointer-events:none; animation:fade 4s ease 2s both;
+  }
+  @keyframes fade { 0%,100%{opacity:0} 18%,82%{opacity:1} }
+  @media (prefers-reduced-motion: reduce) { .hint { animation:none; } }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="深蓝色动态圣诞树，点击画面可以放烟花"></canvas>
+<div class="hint">点一下屏幕 · 放一场蓝色烟花</div>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha:false });
+  const rand = (a,b) => a + Math.random()*(b-a);
+  let dpr = 1, width = 1200, height = 800, portrait = false, last = 0, elapsed = 0;
+  let stars = [], snow = [], motes = [], fireworks = [];
+
+  function resetParticles() {
+    stars = Array.from({length:210}, () => ({x:Math.random(), y:Math.random(), r:rand(.45,1.65), phase:rand(0,7), speed:rand(.5,2.3)}));
+    snow = Array.from({length:portrait ? 105 : 145}, () => ({x:Math.random(), y:Math.random(), r:rand(.7,2.3), v:rand(.025,.09), drift:rand(-.018,.018), phase:rand(0,7)}));
+    motes = Array.from({length:720}, () => ({u:Math.random(), v:rand(.035,.99), r:rand(.7,2.1), phase:rand(0,7), speed:rand(.7,2.8), alpha:rand(.25,.9)}));
+  }
+  function resize() {
+    portrait = innerHeight > innerWidth * 1.05;
+    width = portrait ? 720 : 1200;
+    height = portrait ? 1120 : 800;
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(innerWidth*dpr);
+    canvas.height = Math.round(innerHeight*dpr);
+    resetParticles();
+  }
+  addEventListener('resize', resize, {passive:true});
+  resize();
+
+  function treeLayout() {
+    return portrait
+      ? {cx:360, top:130, bottom:720, radius:286, titleY:830, wishY:886, ruleY:855}
+      : {cx:430, top:126, bottom:671, radius:258, titleY:365, wishY:430, ruleY:397};
+  }
+  function fillStar(x,y,r,rotation=0) {
+    ctx.beginPath();
+    for(let i=0;i<10;i++) {
+      const a=rotation-Math.PI/2+i*Math.PI/5, q=i%2===0?r:r*.43;
+      const px=x+Math.cos(a)*q, py=y+Math.sin(a)*q;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.closePath();
+  }
+  function drawBackground() {
+    const g=ctx.createLinearGradient(0,0,0,height);
+    g.addColorStop(0,'#030611'); g.addColorStop(.53,'#071127'); g.addColorStop(1,'#030713');
+    ctx.fillStyle=g; ctx.fillRect(0,0,width,height);
+    const aurora=ctx.createRadialGradient(width*.48,height*.55,4,width*.48,height*.55,width*.64);
+    aurora.addColorStop(0,'rgba(20,65,160,.22)'); aurora.addColorStop(.55,'rgba(12,35,90,.10)'); aurora.addColorStop(1,'rgba(5,10,25,0)');
+    ctx.fillStyle=aurora; ctx.fillRect(0,0,width,height);
+    for(const s of stars) {
+      const tw=.2+.8*(.5+.5*Math.sin(elapsed*s.speed+s.phase));
+      ctx.fillStyle=`rgba(190,220,255,${tw*.72})`;
+      ctx.beginPath(); ctx.arc(s.x*width,s.y*height,s.r,0,Math.PI*2); ctx.fill();
+    }
+    for(const f of snow) {
+      f.y += f.v*(portrait ? .8 : 1); f.x += f.drift + Math.sin(elapsed*.5+f.phase)*.00025;
+      if(f.y>1.03){f.y=-.03;f.x=Math.random();} if(f.x<-.03)f.x=1.03; if(f.x>1.03)f.x=-.03;
+      ctx.fillStyle=`rgba(208,231,255,${.2+.54*(.5+.5*Math.sin(elapsed+f.phase))})`;
+      ctx.beginPath();ctx.arc(f.x*width,f.y*height,f.r,0,Math.PI*2);ctx.fill();
+    }
+  }
+  function drawTree(L) {
+    const {cx,top,bottom,radius}=L, h=bottom-top;
+    const floor=ctx.createRadialGradient(cx,bottom+22,8,cx,bottom+22,radius*1.65);
+    floor.addColorStop(0,'rgba(32,105,255,.34)'); floor.addColorStop(1,'rgba(7,15,38,0)');
+    ctx.fillStyle=floor;ctx.beginPath();ctx.ellipse(cx,bottom+25,radius*1.65,90,0,0,Math.PI*2);ctx.fill();
+
+    // Deep blue tree body, cut into broad, layered boughs.
+    ctx.save();
+    ctx.beginPath();
+    for(let i=0;i<=8;i++) {
+      const v=i/8, y=top+v*h, half=radius*v;
+      const edgeY=y;
+      if(i===0)ctx.moveTo(cx,edgeY);
+      else ctx.lineTo(cx-half,edgeY-9);
+      if(i<8)ctx.lineTo(cx-half*.82,edgeY+17);
+    }
+    ctx.lineTo(cx,bottom+10);
+    for(let i=8;i>=0;i--) {
+      const v=i/8, y=top+v*h, half=radius*v;
+      if(i===8)ctx.lineTo(cx+half*.82,y+17);
+      ctx.lineTo(cx+half,y-9);
+      if(i===0)ctx.lineTo(cx,y);
+    }
+    ctx.closePath();
+    const body=ctx.createLinearGradient(cx-radius,top,cx+radius,bottom);
+    body.addColorStop(0,'#0b286c');body.addColorStop(.46,'#103d9b');body.addColorStop(.72,'#0a2c79');body.addColorStop(1,'#061b53');
+    ctx.shadowColor='rgba(30,102,255,.45)';ctx.shadowBlur=28;ctx.fillStyle=body;ctx.fill();ctx.restore();
+
+    // Fine evergreen needles: layered curved strokes that shimmer independently.
+    for(let row=1;row<=9;row++) {
+      const v=row/10, y=top+v*h, half=radius*v;
+      ctx.beginPath();ctx.moveTo(cx-half*.96,y-5);ctx.quadraticCurveTo(cx,y+29,cx+half*.96,y-5);
+      ctx.strokeStyle=`rgba(92,164,255,${.12+.08*Math.sin(elapsed+row)})`;ctx.lineWidth=1.25;ctx.stroke();
+      for(let k=-5;k<=5;k++) {
+        const x=cx+k*half*.17, lean=(k/5)*14;
+        ctx.beginPath();ctx.moveTo(x,y+7);ctx.lineTo(x+lean,y+23+Math.abs(k)*.8);
+        ctx.strokeStyle='rgba(128,187,255,.13)';ctx.lineWidth=.8;ctx.stroke();
+      }
+    }
+
+    // Spiraling neon ribbon, with a soft outer glow and a crisp icy core.
+    const ribbon=new Path2D();
+    for(let i=0;i<=700;i++) {
+      const v=i/700, y=top+20+v*(h-24), half=radius*(y-top)/h;
+      const angle=v*5.75*Math.PI*2-elapsed*.43;
+      const x=cx+Math.cos(angle)*half*.9;
+      if(i===0)ribbon.moveTo(x,y);else ribbon.lineTo(x,y);
+    }
+    ctx.save();ctx.lineCap='round';ctx.strokeStyle='rgba(38,117,255,.28)';ctx.lineWidth=13;ctx.shadowColor='#2878ff';ctx.shadowBlur=20;ctx.stroke(ribbon);
+    const rg=ctx.createLinearGradient(cx-radius,top,cx+radius,bottom);rg.addColorStop(0,'#bce8ff');rg.addColorStop(.45,'#5aabff');rg.addColorStop(1,'#9be0ff');
+    ctx.strokeStyle=rg;ctx.lineWidth=2.2;ctx.shadowBlur=8;ctx.stroke(ribbon);ctx.restore();
+
+    // Thousands of tiny animated blue-white points on the tree.
+    for(const m of motes) {
+      const y=top+m.v*h, x=cx+(m.u*2-1)*radius*m.v+Math.sin(elapsed*m.speed+m.phase)*2.5;
+      const tw=.28+.72*(.5+.5*Math.sin(elapsed*m.speed*1.65+m.phase));
+      ctx.fillStyle=`rgba(87,164,255,${tw*.12})`;ctx.beginPath();ctx.arc(x,y,m.r*3.6,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=`rgba(190,228,255,${m.alpha*tw})`;ctx.beginPath();ctx.arc(x,y,m.r*tw,0,Math.PI*2);ctx.fill();
+    }
+
+    // Jewel-like ornaments on alternating spiral turns.
+    for(let i=0;i<25;i++) {
+      const v=(i+.3)/25, y=top+36+v*(h-70), half=radius*(y-top)/h;
+      const angle=v*5.75*Math.PI*2-elapsed*.43, x=cx+Math.cos(angle)*half*.9;
+      const pulse=.65+.35*Math.sin(elapsed*1.9+i*1.7);
+      const grad=ctx.createRadialGradient(x-2,y-3,1,x,y,8);
+      grad.addColorStop(0,`rgba(235,249,255,${pulse})`);grad.addColorStop(.3,`rgba(88,171,255,${pulse})`);grad.addColorStop(1,'rgba(23,71,183,.15)');
+      ctx.fillStyle=grad;ctx.beginPath();ctx.arc(x,y,6.7,0,Math.PI*2);ctx.fill();
+    }
+
+    // Topper: a luminous, gently turning crystal star.
+    const sx=cx, sy=top-31, rot=elapsed*.14, pulse=1+.07*Math.sin(elapsed*2.2);
+    const halo=ctx.createRadialGradient(sx,sy,2,sx,sy,62);halo.addColorStop(0,'rgba(117,195,255,.52)');halo.addColorStop(1,'rgba(30,100,255,0)');
+    ctx.fillStyle=halo;ctx.beginPath();ctx.arc(sx,sy,62,0,Math.PI*2);ctx.fill();
+    ctx.save();ctx.translate(sx,sy);ctx.rotate(rot);fillStar(0,0,27*pulse);ctx.fillStyle='#d9f3ff';ctx.shadowColor='#74bdff';ctx.shadowBlur=24;ctx.fill();ctx.restore();
+    for(let i=0;i<4;i++) {const a=elapsed*.35+i*Math.PI/2;ctx.strokeStyle=`rgba(175,220,255,${.35+.25*Math.sin(elapsed+i)})`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx+Math.cos(a)*35,sy+Math.sin(a)*35);ctx.lineTo(sx+Math.cos(a)*51,sy+Math.sin(a)*51);ctx.stroke();}
+
+    // Minimal midnight-blue trunk and a polished gift.
+    const trunk=ctx.createLinearGradient(cx-30,0,cx+30,0);trunk.addColorStop(0,'#101b38');trunk.addColorStop(.5,'#334d7f');trunk.addColorStop(1,'#111b36');
+    ctx.fillStyle=trunk;ctx.fillRect(cx-22,bottom-5,44,73);
+    ctx.save();ctx.shadowColor='rgba(70,145,255,.7)';ctx.shadowBlur=14;ctx.fillStyle='#1748a3';ctx.beginPath();ctx.roundRect(cx-55,bottom+35,66,47,5);ctx.fill();ctx.restore();
+    ctx.fillStyle='#b9dcff';ctx.fillRect(cx-27,bottom+35,7,47);ctx.fillRect(cx-55,bottom+54,66,6);
+    ctx.strokeStyle='#d7ecff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx-28,bottom+34,10,190*Math.PI/180,350*Math.PI/180);ctx.arc(cx-18,bottom+34,10,190*Math.PI/180,350*Math.PI/180);ctx.stroke();
+  }
+  function drawMessage(L) {
+    const x=portrait ? 360 : 890, y=L.titleY;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const titleSize=portrait ? 48 : 54;
+    ctx.font=`italic ${titleSize}px Georgia, "Times New Roman", serif`;
+    ctx.shadowColor='rgba(62,140,255,.75)';ctx.shadowBlur=24;
+    const title=ctx.createLinearGradient(x,y-34,x,y+30);title.addColorStop(0,'#f1f8ff');title.addColorStop(.55,'#b5dcff');title.addColorStop(1,'#659dff');
+    ctx.fillStyle=title;ctx.fillText('Merry Christmas',x,y);
+    ctx.shadowBlur=0;
+    const lineW=portrait ? 250 : 330;
+    ctx.strokeStyle='rgba(106,164,255,.4)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x-lineW/2,L.ruleY);ctx.lineTo(x+lineW/2,L.ruleY);ctx.stroke();
+    ctx.fillStyle='rgba(202,229,255,.85)';ctx.beginPath();ctx.arc(x,L.ruleY,2.5,0,Math.PI*2);ctx.fill();
+    ctx.font=`${portrait ? 31 : 30}px system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle=`rgba(205,230,255,${.8+.2*Math.sin(elapsed*1.4)})`;ctx.fillText('gmk祝你天天开心',x,L.wishY);
+  }
+  function burst(x,y) {
+    const colors=['#8dd5ff','#3c8dff','#d9f3ff','#5174ff'];
+    for(let i=0;i<68;i++) {
+      const a=Math.random()*Math.PI*2, speed=rand(1.2,5.2);
+      fireworks.push({x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,life:1,decay:rand(.009,.018),r:rand(1,3.4),color:colors[Math.floor(Math.random()*colors.length)]});
+    }
+  }
+  function drawFireworks(dt) {
+    fireworks=fireworks.filter(p=>p.life>0);
+    for(const p of fireworks) {
+      p.x+=p.vx*dt*60;p.y+=p.vy*dt*60;p.vy+=.018*dt*60;p.life-=p.decay*dt*60;
+      ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.shadowBlur=10;ctx.shadowColor=p.color;
+      ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill();
+    }
+    ctx.globalAlpha=1;ctx.shadowBlur=0;
+  }
+  function render(now) {
+    requestAnimationFrame(render);
+    const dt=Math.min(.04,(now-last)/1000||.016);last=now;elapsed+=dt;
+    const scale=Math.min(canvas.width/(width*dpr),canvas.height/(height*dpr));
+    const ox=(canvas.width/dpr-width*scale)/2, oy=(canvas.height/dpr-height*scale)/2;
+    ctx.setTransform(dpr*scale,0,0,dpr*scale,dpr*ox,dpr*oy);
+    drawBackground();const L=treeLayout();drawTree(L);drawMessage(L);drawFireworks(dt);
+  }
+  canvas.addEventListener('pointerdown', event => {
+    const rect=canvas.getBoundingClientRect();
+    const scale=Math.min(rect.width/width,rect.height/height);
+    const ox=(rect.width-width*scale)/2, oy=(rect.height-height*scale)/2;
+    burst((event.clientX-rect.left-ox)/scale,(event.clientY-rect.top-oy)/scale);
+  }, {passive:true});
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
